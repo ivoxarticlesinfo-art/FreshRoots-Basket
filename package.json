@@ -1,0 +1,95 @@
+{
+  "name": "freshroots",
+  "description": "Ghana's two-sided vegetable marketplace",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "computer/main.cjs",
+  "scripts": {
+    "dev": "vite --config web/vite.config.ts",
+    "build": "tsc -b && vite build --config web/vite.config.ts",
+    "lint": "oxlint",
+    "test": "node --test tests/ollamaClient.test.cjs tests/networkInfo.test.cjs tests/modelScanner.test.cjs tests/ggufCompatibility.test.cjs tests/githubClient.test.cjs tests/codeEditor.test.cjs tests/chatStore.test.cjs",
+    "preview": "vite preview --config web/vite.config.ts",
+    "desktop:dev": "npm run build && electron .",
+    "package:win": "npm run build && electron-builder --win nsis --x64",
+    "package:win:portable": "npm run build && electron-builder --win portable --x64",
+    "android:sync": "npm run build && cap sync android",
+    "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.6.2",
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/poppins": "^5.3.1",
+    "@huggingface/transformers": "^4.3.2",
+    "@supabase/supabase-js": "^2.120.0",
+    "docx": "^9.16.1",
+    "lucide-react": "^1.83.0",
+    "node-llama-cpp": "^3.22.3",
+    "node-window-manager": "^2.2.4",
+    "pdfjs-dist": "^6.5.438",
+    "pdfmake": "^0.2.20",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/cli": "^8.6.2",
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
+    "oxlint": "^1.90.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.6"
+  },
+  "overrides": {
+    "minimatch@>=7.0.0 <11.0.1": "11.0.9"
+  },
+  "build": {
+    "appId": "com.aiya.desktop",
+    "productName": "AIYA",
+    "asar": true,
+    "directories": {
+      "output": "computer/release"
+    },
+    "files": [
+      "web/dist/**/*",
+      "computer/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/node-llama-cpp/**/*",
+      "node_modules/@node-llama-cpp/**/*",
+      "node_modules/node-window-manager/**/*.node"
+    ],
+    "win": {
+      "icon": "web/dist/iaiya.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "AIYA-${version}-Windows-${arch}-Setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AIYA",
+      "deleteAppDataOnUninstall": false
+    },
+    "artifactName": "AIYA-${version}-Windows-${arch}.${ext}"
+  },
+  "allowScripts": {
+    "node-llama-cpp": true
+  }
+}

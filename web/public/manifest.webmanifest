@@ -1,0 +1,17 @@
+{
+  "name": "FreshRoots",
+  "short_name": "FreshRoots",
+  "description": "Ghana's vegetable marketplace",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFFBF2",
+  "theme_color": "#1F7A3A",
+  "icons": [
+    {
+      "src": "./freshroots-basket-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

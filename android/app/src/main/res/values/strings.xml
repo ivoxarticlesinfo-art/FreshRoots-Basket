@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AIYA</string>
+    <string name="title_activity_main">AIYA</string>
+    <string name="package_name">com.aiya.mobile</string>
+    <string name="custom_url_scheme">com.aiya.mobile</string>
+</resources>
