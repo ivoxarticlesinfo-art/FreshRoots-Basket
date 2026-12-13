@@ -23,7 +23,7 @@ export interface Product {
   id: number | string
   name: string
   aliases: string[]
-  category: CategoryName
+  category: string
   price: number
   unit: string
   stock: number
@@ -139,7 +139,7 @@ export const products: Product[] = vegetableSeeds.map(([name, aliases, category,
   badge: index % 9 === 0 ? 'Harvested Today' : index % 13 === 0 ? 'Top Rated' : undefined,
 }))
 
-export const categories: Array<{ name: CategoryName; count: number }> = [
+export const categories: Array<{ name: string; count: number }> = [
   { name: 'Leafy Greens', count: 12 },
   { name: 'Fruiting Vegetables', count: 10 },
   { name: 'Roots & Tubers', count: 11 },

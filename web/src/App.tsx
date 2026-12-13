@@ -12,7 +12,7 @@ import { categories, products, stores, type CategoryName, type Product, type Sto
 import { calculateDeliveryFee, deliveryZones } from './delivery'
 import { translations, type Language } from './i18n'
 import { AdminConsole } from './AdminConsole'
-import { supabase, supabaseConfigured, type ProductRecord, type StoreRecord } from './supabase'
+import { supabase, supabaseConfigured, type ProductRecord, type PromotionRecord, type StoreRecord } from './supabase'
 import './App.css'
 
 type View = 'home' | 'shop' | 'stores' | 'cart' | 'checkout' | 'tracking' | 'vendor' | 'rider' | 'admin' | 'account'
@@ -52,8 +52,8 @@ const categoryImages: Record<CategoryName, string> = {
   Organic: '/images/organic.webp',
 }
 
-function CategoryIcon({ name, size = 20 }: { name: CategoryName; size?: number }) {
-  const Icon = categoryIcons[name]
+function CategoryIcon({ name, size = 20 }: { name: string; size?: number }) {
+  const Icon = categoryIcons[name as CategoryName] || CircleDot
   return <Icon size={size} strokeWidth={1.8} aria-hidden="true" />
 }
 
@@ -143,13 +143,11 @@ function toStore(record: StoreRecord): StoreType {
 }
 
 function toProduct(record: ProductRecord): Product {
-  const knownCategories: CategoryName[] = ['Leafy Greens', 'Fruiting Vegetables', 'Roots & Tubers', 'Alliums & Herbs', 'Legumes & Beans', 'Mushrooms', 'Exotic', 'Organic']
-  const category = knownCategories.find((item) => item === record.category) || 'Exotic'
   return {
     id: record.id,
     name: record.name,
     aliases: record.aliases,
-    category,
+    category: record.category,
     price: Number(record.price),
     unit: record.unit,
     stock: record.stock,
@@ -168,6 +166,8 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>(readCart)
   const [catalogProducts, setCatalogProducts] = useState(products)
   const [catalogStores, setCatalogStores] = useState(stores)
+  const [catalogCategories, setCatalogCategories] = useState(categories)
+  const [catalogPromotions, setCatalogPromotions] = useState<PromotionRecord[]>([])
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All')
   const [browseMode, setBrowseMode] = useState<'Vegetables' | 'Stores' | 'Wholesale'>('Vegetables')
@@ -199,13 +199,19 @@ export default function App() {
 
     let active = true
     const loadCatalog = async () => {
-      const [storeResponse, productResponse] = await Promise.all([
+      const [storeResponse, productResponse, categoryResponse, promotionResponse] = await Promise.all([
         client.from('stores').select('*').order('created_at', { ascending: false }),
         client.from('products').select('*').order('created_at', { ascending: false }),
+        client.from('categories').select('name, sort_order').order('sort_order', { ascending: true }),
+        client.from('promotions').select('*').eq('is_active', true).order('created_at', { ascending: false }),
       ])
       if (!active) return
-      if (storeResponse.error || productResponse.error) {
-        const message = storeResponse.error?.message || productResponse.error?.message || 'Unknown database error'
+      if (storeResponse.error || productResponse.error || categoryResponse.error || promotionResponse.error) {
+        const message = storeResponse.error?.message
+          || productResponse.error?.message
+          || categoryResponse.error?.message
+          || promotionResponse.error?.message
+          || 'Unknown database error'
         setCatalogError(`Marketplace catalogue could not be refreshed: ${message}`)
         console.error('FreshRoots catalogue refresh failed.', message)
         return
@@ -214,15 +220,22 @@ export default function App() {
       setCatalogError('')
       const databaseStores = (storeResponse.data || []).map(toStore)
       const databaseProducts = (productResponse.data || []).map(toProduct)
-      const databaseStoreNames = new Set(databaseStores.map((store) => store.name.toLowerCase()))
-      const databaseProductNames = new Set(databaseProducts.map((product) => product.name.toLowerCase()))
-      setCatalogStores([...databaseStores, ...stores.filter((store) => !databaseStoreNames.has(store.name.toLowerCase()))])
-      setCatalogProducts([...databaseProducts, ...products.filter((product) => !databaseProductNames.has(product.name.toLowerCase()))])
+      const productCounts = new Map<string, number>()
+      for (const product of databaseProducts) {
+        productCounts.set(product.category, (productCounts.get(product.category) || 0) + 1)
+      }
+      setCatalogStores(databaseStores)
+      setCatalogProducts(databaseProducts)
+      setCatalogCategories((categoryResponse.data || []).map((item) => ({
+        name: item.name,
+        count: productCounts.get(item.name) || 0,
+      })))
+      setCatalogPromotions(promotionResponse.data || [])
     }
 
     void loadCatalog()
     return () => { active = false }
-  }, [role])
+  }, [])
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0)
   const subtotal = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0)
@@ -258,6 +271,10 @@ export default function App() {
       return categoryMatch && queryMatch
     })
   }, [search, category, catalogProducts])
+
+  if (window.location.pathname.replace(/\/+$/, '') === '/admin') {
+    return <div className="freshroots-app admin-route"><AdminConsole tab="Overview" /></div>
+  }
 
   const roleDashboard = role !== 'Shopper'
 
@@ -347,6 +364,8 @@ export default function App() {
               setSearch={setSearch}
               products={catalogProducts}
               stores={catalogStores}
+              categoryOptions={catalogCategories}
+              promotions={catalogPromotions}
               category={category}
               setCategory={setCategory}
               navigate={navigate}
@@ -362,6 +381,7 @@ export default function App() {
             <ShopPage
               products={visibleProducts}
               stores={catalogStores}
+              categoryOptions={catalogCategories}
               search={search}
               setSearch={setSearch}
               category={category}
@@ -457,6 +477,8 @@ function HomePage(props: {
   setSearch: (value: string) => void
   products: Product[]
   stores: StoreType[]
+  categoryOptions: Array<{ name: string; count: number }>
+  promotions: PromotionRecord[]
   category: string
   setCategory: (value: string) => void
   navigate: (view: View) => void
@@ -500,13 +522,13 @@ function HomePage(props: {
           <button className="text-button" onClick={() => props.navigate('shop')}>View all <ChevronRight size={16} /></button>
         </div>
         <div className="category-grid">
-          {categories.map((item) => (
+          {props.categoryOptions.map((item) => (
             <button
               className="category-card"
               key={item.name}
               onClick={() => { props.setCategory(item.name); props.navigate('shop') }}
             >
-              <span className="category-icon"><img src={categoryImages[item.name]} alt="" width="40" height="40" loading="lazy" /></span>
+              <span className="category-icon"><img src={categoryImages[item.name as CategoryName] || categoryImages.Exotic} alt="" width="40" height="40" loading="lazy" /></span>
               <strong>{item.name}</strong>
               <small>{item.count} items</small>
             </button>
@@ -543,16 +565,27 @@ function HomePage(props: {
       </section>
 
       <section className="promo-grid">
-        <button className="promo-card green" onClick={() => props.navigate('shop')}>
-          <span>Weekly soup pack</span>
-          <strong>Everything for a<br />perfect Ghanaian soup</strong>
-          <b>From GH₵38 <ChevronRight size={15} /></b>
-        </button>
-        <button className="promo-card red" onClick={() => props.navigate('shop')}>
-          <span>Market favourites</span>
-          <strong>Build your own<br />fresh basket</strong>
-          <b>Shop produce <ChevronRight size={15} /></b>
-        </button>
+        {props.promotions.length ? props.promotions.slice(0, 2).map((promotion, index) => (
+          <button className={`promo-card ${index % 2 === 0 ? 'green' : 'red'}`} key={promotion.id} onClick={() => props.navigate('shop')}>
+            {promotion.image_url && <img className="promo-image" src={promotion.image_url} alt="" />}
+            <span>FreshRoots promotion</span>
+            <strong>{promotion.title}</strong>
+            <b>{promotion.description || 'Shop fresh produce'} <ChevronRight size={15} /></b>
+          </button>
+        )) : (
+          <>
+            <button className="promo-card green" onClick={() => props.navigate('shop')}>
+              <span>Weekly soup pack</span>
+              <strong>Everything for a<br />perfect Ghanaian soup</strong>
+              <b>From GH₵38 <ChevronRight size={15} /></b>
+            </button>
+            <button className="promo-card red" onClick={() => props.navigate('shop')}>
+              <span>Market favourites</span>
+              <strong>Build your own<br />fresh basket</strong>
+              <b>Shop produce <ChevronRight size={15} /></b>
+            </button>
+          </>
+        )}
       </section>
 
       <section className="section">
@@ -620,6 +653,7 @@ function ProductRail(props: {
 function ShopPage(props: {
   products: Product[]
   stores: StoreType[]
+  categoryOptions: Array<{ name: string; count: number }>
   search: string
   setSearch: (value: string) => void
   category: string
@@ -657,7 +691,7 @@ function ShopPage(props: {
         <>
           <div className="category-pills">
             <button className={props.category === 'All' ? 'active' : ''} onClick={() => props.setCategory('All')}>All</button>
-            {categories.map((item) => (
+            {props.categoryOptions.map((item) => (
               <button key={item.name} className={props.category === item.name ? 'active' : ''} onClick={() => props.setCategory(item.name)}>
                 <span className="category-pill-icon"><CategoryIcon name={item.name} size={16} /></span>{item.name}
               </button>

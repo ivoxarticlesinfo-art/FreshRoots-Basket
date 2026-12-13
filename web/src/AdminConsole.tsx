@@ -1,7 +1,25 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Check, LogOut, Plus, Store, Upload } from 'lucide-react'
+import {
+  Check, LayoutDashboard, LogOut, Package, Plus, ShoppingBasket,
+  Store, Tags, TicketPercent, Upload, Users,
+} from 'lucide-react'
 import type { Session } from '@supabase/supabase-js'
-import { supabase, supabaseConfigured, type ProductRecord, type StoreRecord } from './supabase'
+import {
+  supabase, supabaseConfigured, type CategoryRecord, type OrderItemRecord, type OrderRecord, type OrderStatus,
+  type ProductRecord, type ProfileRecord, type PromotionRecord, type StoreRecord,
+} from './supabase'
+
+const adminTabs = [
+  { label: 'Overview', icon: LayoutDashboard },
+  { label: 'Products', icon: ShoppingBasket },
+  { label: 'Categories', icon: Tags },
+  { label: 'Vendors', icon: Store },
+  { label: 'Promotions', icon: TicketPercent },
+  { label: 'Orders', icon: Package },
+  { label: 'Customers', icon: Users },
+]
+
+const orderStatuses: OrderStatus[] = ['new', 'confirmed', 'packing', 'ready', 'out_for_delivery', 'delivered', 'cancelled']
 
 interface AdminConsoleProps {
   tab: string
@@ -30,6 +48,20 @@ interface ProductForm {
   is_organic: boolean
 }
 
+interface CategoryForm {
+  name: string
+  sort_order: string
+}
+
+interface PromotionForm {
+  title: string
+  description: string
+  image_url: string
+  starts_at: string
+  ends_at: string
+  is_active: boolean
+}
+
 const emptyStore: StoreForm = {
   name: '',
   slug: '',
@@ -53,7 +85,11 @@ const emptyProduct: ProductForm = {
   is_organic: false,
 }
 
+const emptyCategory: CategoryForm = { name: '', sort_order: '0' }
+const emptyPromotion: PromotionForm = { title: '', description: '', image_url: '', starts_at: '', ends_at: '', is_active: true }
+
 export function AdminConsole({ tab }: AdminConsoleProps) {
+  const [activeTab, setActiveTab] = useState(tab)
   const [session, setSession] = useState<Session | null>(null)
   const [checkingSession, setCheckingSession] = useState(supabaseConfigured)
   const [profileResult, setProfileResult] = useState<{ userId: string; role: string | null } | null>(null)
@@ -144,7 +180,22 @@ export function AdminConsole({ tab }: AdminConsoleProps) {
     )
   }
 
-  return <AdminDataWorkspace tab={tab} userId={session.user.id} onSignOut={() => void signOut()} />
+  return (
+    <div className="admin-console">
+      <header className="admin-console-header">
+        <div><h1>FreshRoots Admin</h1><p>Manage your storefront securely.</p></div>
+        <a className="secondary-button" href="/">View storefront</a>
+      </header>
+      <nav className="admin-tabs" aria-label="Admin sections">
+        {adminTabs.map(({ label, icon: Icon }) => (
+          <button key={label} className={activeTab === label ? 'active' : ''} aria-current={activeTab === label ? 'page' : undefined} onClick={() => setActiveTab(label)}>
+            <Icon size={17} /> {label}
+          </button>
+        ))}
+      </nav>
+      <AdminDataWorkspace tab={activeTab} userId={session.user.id} onSignOut={() => void signOut()} />
+    </div>
+  )
 }
 
 function AdminLogin(props: { error: string; setError: (message: string) => void }) {
@@ -180,27 +231,54 @@ function AdminLogin(props: { error: string; setError: (message: string) => void 
 function AdminDataWorkspace(props: { tab: string; userId: string; onSignOut: () => void }) {
   const [stores, setStores] = useState<StoreRecord[]>([])
   const [products, setProducts] = useState<ProductRecord[]>([])
+  const [categories, setCategories] = useState<CategoryRecord[]>([])
+  const [promotions, setPromotions] = useState<PromotionRecord[]>([])
+  const [orders, setOrders] = useState<OrderRecord[]>([])
+  const [orderItems, setOrderItems] = useState<OrderItemRecord[]>([])
+  const [customers, setCustomers] = useState<ProfileRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [editingStore, setEditingStore] = useState<string | null>(null)
   const [editingProduct, setEditingProduct] = useState<string | null>(null)
+  const [editingCategory, setEditingCategory] = useState<string | null>(null)
+  const [editingPromotion, setEditingPromotion] = useState<string | null>(null)
   const [storeForm, setStoreForm] = useState<StoreForm>(emptyStore)
   const [productForm, setProductForm] = useState<ProductForm>(emptyProduct)
+  const [categoryForm, setCategoryForm] = useState<CategoryForm>(emptyCategory)
+  const [promotionForm, setPromotionForm] = useState<PromotionForm>(emptyPromotion)
   const [uploading, setUploading] = useState(false)
 
   const refresh = async () => {
     if (!supabase) return
-    const [storeResponse, productResponse] = await Promise.all([
+    const [storeResponse, productResponse, categoryResponse, promotionResponse, orderResponse, itemResponse, customerResponse] = await Promise.all([
       supabase.from('stores').select('*').order('created_at', { ascending: false }),
       supabase.from('products').select('*').order('created_at', { ascending: false }),
+      supabase.from('categories').select('*').order('sort_order', { ascending: true }),
+      supabase.from('promotions').select('*').order('created_at', { ascending: false }),
+      supabase.from('orders').select('*').order('created_at', { ascending: false }),
+      supabase.from('order_items').select('*').order('created_at', { ascending: true }),
+      supabase.from('profiles').select('*').eq('role', 'shopper').order('created_at', { ascending: false }),
     ])
-    if (storeResponse.error || productResponse.error) {
-      setError(`Could not load catalogue: ${storeResponse.error?.message || productResponse.error?.message}`)
-    } else {
-      setStores(storeResponse.data || [])
-      setProducts(productResponse.data || [])
+    const firstError = storeResponse.error
+      || productResponse.error
+      || categoryResponse.error
+      || promotionResponse.error
+      || orderResponse.error
+      || itemResponse.error
+      || customerResponse.error
+    if (firstError) {
+      setError(`Could not load admin data: ${firstError.message}`)
+      return
     }
+    setError('')
+    setStores(storeResponse.data || [])
+    setProducts(productResponse.data || [])
+    setCategories(categoryResponse.data || [])
+    setPromotions(promotionResponse.data || [])
+    setOrders(orderResponse.data || [])
+    setOrderItems(itemResponse.data || [])
+    setCustomers(customerResponse.data || [])
   }
 
   useEffect(() => {
@@ -222,7 +300,7 @@ function AdminDataWorkspace(props: { tab: string; userId: string; onSignOut: () 
       ...storeForm,
       delivery_areas: storeForm.delivery_areas.split(',').map((area) => area.trim()).filter(Boolean),
       logo_url: null,
-      is_active: true,
+      is_active: stores.find((store) => store.id === editingStore)?.is_active ?? true,
     }
     const response = editingStore
       ? await supabase.from('stores').update(payload).eq('id', editingStore)
@@ -273,7 +351,7 @@ function AdminDataWorkspace(props: { tab: string; userId: string; onSignOut: () 
       stock: Number(productForm.stock),
       image_url: productForm.image_url.trim() || null,
       is_organic: productForm.is_organic,
-      is_active: true,
+      is_active: products.find((product) => product.id === editingProduct)?.is_active ?? true,
     }
     const response = editingProduct
       ? await supabase.from('products').update(payload).eq('id', editingProduct)
@@ -310,6 +388,94 @@ function AdminDataWorkspace(props: { tab: string; userId: string; onSignOut: () 
     else await refresh()
   }
 
+  const saveCategory = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!supabase) return
+    setError('')
+    setNotice('')
+    const payload = { name: categoryForm.name.trim(), sort_order: Number(categoryForm.sort_order) }
+    const response = editingCategory
+      ? await supabase.from('categories').update(payload).eq('name', editingCategory)
+      : await supabase.from('categories').insert({ ...payload, is_active: true })
+    if (response.error) {
+      setError(`Category could not be saved: ${response.error.message}`)
+      return
+    }
+    setCategoryForm(emptyCategory)
+    setEditingCategory(null)
+    setNotice(editingCategory ? 'Category changes saved.' : 'Category created.')
+    await refresh()
+  }
+
+  const editCategory = (category: CategoryRecord) => {
+    setEditingCategory(category.name)
+    setCategoryForm({ name: category.name, sort_order: String(category.sort_order) })
+  }
+
+  const toggleCategory = async (category: CategoryRecord) => {
+    if (!supabase) return
+    const { error: updateError } = await supabase.from('categories').update({ is_active: !category.is_active }).eq('name', category.name)
+    if (updateError) setError(`Category visibility could not be changed: ${updateError.message}`)
+    else await refresh()
+  }
+
+  const savePromotion = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!supabase) return
+    setError('')
+    setNotice('')
+    const payload = {
+      title: promotionForm.title.trim(),
+      description: promotionForm.description.trim(),
+      image_url: promotionForm.image_url.trim() || null,
+      starts_at: promotionForm.starts_at ? new Date(promotionForm.starts_at).toISOString() : null,
+      ends_at: promotionForm.ends_at ? new Date(promotionForm.ends_at).toISOString() : null,
+      is_active: promotionForm.is_active,
+    }
+    const response = editingPromotion
+      ? await supabase.from('promotions').update(payload).eq('id', editingPromotion)
+      : await supabase.from('promotions').insert(payload)
+    if (response.error) {
+      setError(`Promotion could not be saved: ${response.error.message}`)
+      return
+    }
+    setPromotionForm(emptyPromotion)
+    setEditingPromotion(null)
+    setNotice(editingPromotion ? 'Promotion changes saved.' : 'Promotion created.')
+    await refresh()
+  }
+
+  const editPromotion = (promotion: PromotionRecord) => {
+    const localDateTime = (value: string | null) => value ? new Date(value).toISOString().slice(0, 16) : ''
+    setEditingPromotion(promotion.id)
+    setPromotionForm({
+      title: promotion.title,
+      description: promotion.description,
+      image_url: promotion.image_url || '',
+      starts_at: localDateTime(promotion.starts_at),
+      ends_at: localDateTime(promotion.ends_at),
+      is_active: promotion.is_active,
+    })
+  }
+
+  const togglePromotion = async (promotion: PromotionRecord) => {
+    if (!supabase) return
+    const { error: updateError } = await supabase.from('promotions').update({ is_active: !promotion.is_active }).eq('id', promotion.id)
+    if (updateError) setError(`Promotion status could not be changed: ${updateError.message}`)
+    else await refresh()
+  }
+
+  const updateOrderStatus = async (order: OrderRecord, status: OrderStatus) => {
+    if (!supabase) return
+    const { error: updateError } = await supabase.from('orders').update({ status }).eq('id', order.id)
+    if (updateError) {
+      setError(`Order ${order.order_number} could not be updated: ${updateError.message}`)
+      return
+    }
+    setNotice(`Order ${order.order_number} updated.`)
+    await refresh()
+  }
+
   const uploadImage = async (file?: File) => {
     if (!supabase || !file) return
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
@@ -335,12 +501,12 @@ function AdminDataWorkspace(props: { tab: string; userId: string; onSignOut: () 
   return (
     <div className="admin-data">
       <div className="admin-data-header">
-        <div><h2>{props.tab === 'Stores' ? 'Store management' : props.tab === 'Products' ? 'Produce catalogue' : 'Admin control panel'}</h2><p className="connection-state">Connected to Supabase</p></div>
+        <div><h2>{props.tab === 'Vendors' || props.tab === 'Stores' ? 'Vendor management' : props.tab === 'Products' ? 'Produce catalogue' : props.tab}</h2><p className="connection-state">Connected to Supabase</p></div>
         <button className="secondary-button" onClick={props.onSignOut}><LogOut size={16} /> Sign out</button>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="admin-notice" role="status"><Check size={16} /> {notice}</p>}
-      {props.tab === 'Stores' ? (
+      {props.tab === 'Vendors' || props.tab === 'Stores' ? (
         <div className="admin-manage-grid">
           <section className="dashboard-card admin-editor">
             <h3>{editingStore ? 'Edit store' : 'Create a store'}</h3>
@@ -377,7 +543,7 @@ function AdminDataWorkspace(props: { tab: string; userId: string; onSignOut: () 
               <label>Store<select required value={productForm.store_id} onChange={(event) => setProductForm({ ...productForm, store_id: event.target.value })}><option value="">Select store</option>{stores.filter((store) => store.is_active).map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select></label>
               <label>Produce name<input required minLength={2} maxLength={120} value={productForm.name} onChange={(event) => setProductForm({ ...productForm, name: event.target.value })} placeholder="Kontomire" /></label>
               <label>Local / alternate names<input value={productForm.aliases} onChange={(event) => setProductForm({ ...productForm, aliases: event.target.value })} placeholder="cocoyam leaves, taro leaves" /></label>
-              <label>Category<select value={productForm.category} onChange={(event) => setProductForm({ ...productForm, category: event.target.value })}>{['Leafy Greens', 'Fruiting Vegetables', 'Roots & Tubers', 'Alliums & Herbs', 'Legumes & Beans', 'Mushrooms', 'Exotic'].map((category) => <option key={category}>{category}</option>)}</select></label>
+              <label>Category<select required value={productForm.category} onChange={(event) => setProductForm({ ...productForm, category: event.target.value })}>{categories.map((category) => <option key={category.name}>{category.name}</option>)}</select></label>
               <div className="admin-form-row"><label>Price (GH₵)<input required type="number" min="0" step="0.01" value={productForm.price} onChange={(event) => setProductForm({ ...productForm, price: event.target.value })} /></label><label>Unit<input required value={productForm.unit} onChange={(event) => setProductForm({ ...productForm, unit: event.target.value })} placeholder="bunch, crate" /></label></div>
               <label>Stock<input required type="number" min="0" step="1" value={productForm.stock} onChange={(event) => setProductForm({ ...productForm, stock: event.target.value })} /></label>
               <label>Image URL<input type="url" value={productForm.image_url} onChange={(event) => setProductForm({ ...productForm, image_url: event.target.value })} placeholder="https://…" /></label>
@@ -398,6 +564,90 @@ function AdminDataWorkspace(props: { tab: string; userId: string; onSignOut: () 
             ))}
           </section>
         </div>
+      ) : props.tab === 'Categories' ? (
+        <div className="admin-manage-grid">
+          <section className="dashboard-card admin-editor">
+            <h3>{editingCategory ? 'Edit category' : 'Add category'}</h3>
+            <form onSubmit={saveCategory}>
+              <label>Category name<input required minLength={2} maxLength={80} value={categoryForm.name} onChange={(event) => setCategoryForm({ ...categoryForm, name: event.target.value })} placeholder="Seasonal produce" /></label>
+              <label>Display order<input required type="number" min="0" step="1" value={categoryForm.sort_order} onChange={(event) => setCategoryForm({ ...categoryForm, sort_order: event.target.value })} /></label>
+              <div className="form-button-row"><button className="primary-button"><Plus size={16} /> {editingCategory ? 'Save changes' : 'Add category'}</button>{editingCategory && <button type="button" className="secondary-button" onClick={() => { setEditingCategory(null); setCategoryForm(emptyCategory) }}>Cancel</button>}</div>
+            </form>
+          </section>
+          <section className="dashboard-card">
+            <div className="card-heading"><h3>Categories ({categories.length})</h3><button onClick={() => void refresh()}>Refresh</button></div>
+            {loading ? <p>Loading categories…</p> : categories.length === 0 ? <p>No categories yet. Add one to organize products.</p> : categories.map((category) => (
+              <article className="admin-record" key={category.name}>
+                <div className="admin-record-icon"><Tags size={19} /></div>
+                <div><strong>{category.name}</strong><small>Display order {category.sort_order}</small></div>
+                <span className={`status-chip ${category.is_active ? 'active' : ''}`}>{category.is_active ? 'Visible' : 'Hidden'}</span>
+                <button onClick={() => editCategory(category)}>Edit</button><button onClick={() => void toggleCategory(category)}>{category.is_active ? 'Hide' : 'Show'}</button>
+              </article>
+            ))}
+          </section>
+        </div>
+      ) : props.tab === 'Promotions' ? (
+        <div className="admin-manage-grid">
+          <section className="dashboard-card admin-editor">
+            <h3>{editingPromotion ? 'Edit promotion' : 'Create a promotion'}</h3>
+            <form onSubmit={savePromotion}>
+              <label>Title<input required minLength={2} maxLength={120} value={promotionForm.title} onChange={(event) => setPromotionForm({ ...promotionForm, title: event.target.value })} placeholder="Fresh harvest this week" /></label>
+              <label>Description<textarea value={promotionForm.description} onChange={(event) => setPromotionForm({ ...promotionForm, description: event.target.value })} rows={3} maxLength={500} /></label>
+              <label>Image URL<input type="url" value={promotionForm.image_url} onChange={(event) => setPromotionForm({ ...promotionForm, image_url: event.target.value })} placeholder="https://…" /></label>
+              <div className="admin-form-row"><label>Starts at<input type="datetime-local" value={promotionForm.starts_at} onChange={(event) => setPromotionForm({ ...promotionForm, starts_at: event.target.value })} /></label><label>Ends at<input type="datetime-local" value={promotionForm.ends_at} onChange={(event) => setPromotionForm({ ...promotionForm, ends_at: event.target.value })} /></label></div>
+              <label className="admin-checkbox"><input type="checkbox" checked={promotionForm.is_active} onChange={(event) => setPromotionForm({ ...promotionForm, is_active: event.target.checked })} /> Active</label>
+              <div className="form-button-row"><button className="primary-button"><Plus size={16} /> {editingPromotion ? 'Save changes' : 'Create promotion'}</button>{editingPromotion && <button type="button" className="secondary-button" onClick={() => { setEditingPromotion(null); setPromotionForm(emptyPromotion) }}>Cancel</button>}</div>
+            </form>
+          </section>
+          <section className="dashboard-card">
+            <div className="card-heading"><h3>Promotions ({promotions.length})</h3><button onClick={() => void refresh()}>Refresh</button></div>
+            {loading ? <p>Loading promotions…</p> : promotions.length === 0 ? <p>No promotions yet. Active promotions appear on the storefront.</p> : promotions.map((promotion) => (
+              <article className="admin-record" key={promotion.id}>
+                <div className="admin-record-icon"><TicketPercent size={19} /></div>
+                <div><strong>{promotion.title}</strong><small>{promotion.description || 'No description'}</small><small>{promotion.starts_at ? new Date(promotion.starts_at).toLocaleString() : 'No start date'} · {promotion.ends_at ? new Date(promotion.ends_at).toLocaleString() : 'No end date'}</small></div>
+                <span className={`status-chip ${promotion.is_active ? 'active' : ''}`}>{promotion.is_active ? 'Active' : 'Paused'}</span>
+                <button onClick={() => editPromotion(promotion)}>Edit</button><button onClick={() => void togglePromotion(promotion)}>{promotion.is_active ? 'Pause' : 'Activate'}</button>
+              </article>
+            ))}
+          </section>
+        </div>
+      ) : props.tab === 'Orders' ? (
+        <section className="dashboard-card">
+          <div className="card-heading"><h3>Orders ({orders.length})</h3><button onClick={() => void refresh()}>Refresh</button></div>
+          <p className="admin-help">Checkout is still a preview and does not create live orders. Orders will appear here once a trusted order flow is connected.</p>
+          {loading ? <p>Loading orders…</p> : orders.length === 0 ? <p>No orders recorded.</p> : orders.map((order) => (
+            <article className="admin-order-row" key={order.id}>
+              <div><strong>{order.order_number}</strong><small>{order.customer_name} · {order.customer_email || order.customer_phone || 'No contact provided'}</small><small>{order.delivery_address}, {order.region}</small><small>{orderItems.filter((item) => item.order_id === order.id).map((item) => `${item.quantity} × ${item.product_name}`).join(' · ') || 'No line items'}</small></div>
+              <strong>GH₵{Number(order.total).toFixed(2)}</strong>
+              <span className="status-chip">{order.payment_status}</span>
+              <label>Status<select value={order.status} onChange={(event) => void updateOrderStatus(order, event.target.value as OrderStatus)}>{orderStatuses.map((status) => <option key={status} value={status}>{status.replace(/_/g, ' ')}</option>)}</select></label>
+            </article>
+          ))}
+        </section>
+      ) : props.tab === 'Customers' ? (
+        <section className="dashboard-card">
+          <div className="card-heading"><h3>Customers ({customers.length})</h3><button onClick={() => void refresh()}>Refresh</button></div>
+          <p className="admin-help">Customer records come from Supabase Auth profiles. The storefront’s shopper sign-in is currently a demo and does not create accounts.</p>
+          {loading ? <p>Loading customers…</p> : customers.length === 0 ? <p>No registered customer accounts yet.</p> : customers.map((customer) => (
+            <article className="admin-customer-row" key={customer.id}>
+              <div className="admin-record-icon"><Users size={19} /></div>
+              <div><strong>{customer.display_name || 'Customer'}</strong><small>{customer.email || customer.id}</small></div>
+              <small>Joined {new Date(customer.created_at).toLocaleDateString()}</small>
+            </article>
+          ))}
+        </section>
+      ) : props.tab === 'Overview' ? (
+        <section className="dashboard-card">
+          <h3>Store overview</h3>
+          <p>Manage the catalogue and storefront content here. Changes are saved to Supabase and protected by database access policies.</p>
+          <div className="metric-grid">
+            <article><span>Vendors</span><strong>{stores.length}</strong><small>Connected records</small></article>
+            <article><span>Products</span><strong>{products.length}</strong><small>Connected records</small></article>
+            <article><span>Active promotions</span><strong>{promotions.filter((promotion) => promotion.is_active).length}</strong><small>Scheduled or live</small></article>
+            <article><span>Orders</span><strong>{orders.length}</strong><small>Checkout integration pending</small></article>
+          </div>
+          <div className="admin-help"><strong>To finish setup:</strong> apply the Supabase schema, configure the public project URL and anon key in Netlify, then promote your own account to admin in Supabase SQL Editor.</div>
+        </section>
       ) : (
         <section className="dashboard-card">
           <h3>Admin overview</h3>

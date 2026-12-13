@@ -4,7 +4,7 @@
 
 The current site is deployable as a **preview**, not yet as a functioning commerce service. Real checkout/payment, customer sign-in, order creation, live tracking, vendor/rider operations, and transactional notifications are not connected. Cart and favorites are stored in the visitor's browser. Do not accept real orders or payments until those flows are implemented and tested.
 
-The current Supabase schema supports profiles, stores, products and product-image storage. `AdminConsole` checks the Supabase session and profile role, and database changes are protected by Row Level Security. However, there is no protected `/admin` route in the current app, so there is not yet a supported way to open the AdminConsole from the live site. Add that route and test its access controls before using the admin tools in production. Do not add a public admin link or rely on hiding UI as access control.
+The Supabase-backed admin console is available at the unlinked `/admin` route after the database and Netlify environment variables are configured. It supports products, categories, vendors, promotions, orders and customer profiles. Admin sign-in checks the Supabase profile role; database Row Level Security remains the actual access control. Do not add a public admin link or rely on hiding UI as access control.
 
 ## 1. Put the source in GitHub
 
@@ -43,14 +43,14 @@ The current Supabase schema supports profiles, stores, products and product-imag
 
 GitHub is the source repository and CI runner; Netlify is the website host. The site should not be deployed through GitHub Pages because the included Netlify config provides the SPA fallback.
 
-## 3. Optional: configure the existing Supabase catalogue/admin backend
+## 3. Configure the Supabase catalogue and admin console
 
-Skip this section for a static preview. If you connect Supabase:
+The admin console requires Supabase. Until configured, `/admin` only shows setup instructions and no edits can be made.
 
 1. Create a Supabase project and save its database password in a password manager.
-2. In Supabase **SQL Editor**, inspect and run [`../supabase/schema.sql`](../supabase/schema.sql). Review the SQL and RLS policies before applying to a production project.
+2. In Supabase **SQL Editor**, inspect and run [`../supabase/schema.sql`](../supabase/schema.sql). It creates the catalogue, vendor, category, promotion, order and profile tables and their RLS policies. Review the SQL before applying it to a production project. It is designed to be re-run as the schema grows.
 3. In **Authentication → URL Configuration**, set the production Site URL to your Netlify domain. Add the exact local development URL and production URL to the allowed redirect URLs if used.
-4. Add a first administrator through Supabase Auth. Promote only that account through the trusted Supabase SQL editor:
+4. In Supabase **Authentication → Users**, create your own account. Then promote only that account through the trusted Supabase SQL editor:
 
    ```sql
    update public.profiles
@@ -62,7 +62,7 @@ Skip this section for a static preview. If you connect Supabase:
    );
    ```
 
-   Replace the email. Verify exactly one intended account was promoted. Do not expose role assignment to public signup.
+   Replace the email. Verify exactly one intended account was promoted. Do not expose role assignment to public signup or share the service-role key.
 5. In Netlify site environment variables, add:
 
    - `VITE_SUPABASE_URL`: the project URL.
@@ -70,7 +70,7 @@ Skip this section for a static preview. If you connect Supabase:
 
    These `VITE_*` values are included in browser code. They are not secrets; RLS must enforce access. Never put a Supabase service-role key here.
 6. Trigger a new deploy after adding or changing build environment variables. Vite embeds them during the build.
-7. Test anonymous reads, admin sign-in, non-admin denial, store/product changes and image uploads. Do not use real production data until these tests pass and the protected admin route exists.
+7. Open `https://YOUR_SITE.netlify.app/admin`, sign in with the promoted account, and test that a normal shopper account is denied. Admin access can manage the catalogue, categories, vendors and scheduled promotions. Order and customer screens will remain empty until real shopper identity and checkout/order creation are implemented.
 
 For local development, copy `.env.example` to `.env.local`, fill in only the values above, then run `npm.cmd run dev`. `.env.local` is ignored by Git.
 
@@ -78,9 +78,8 @@ For local development, copy `.env.example` to `.env.local`, fill in only the val
 
 Implement and test these as separate production features:
 
-1. **Protected admin entry:** Add a direct, unlinked `/admin` route that renders the existing Supabase login/admin console. Ensure authentication and role checks are enforced by Supabase RLS/server-side policy, not only frontend state. Add tests for signed-out, shopper and admin access.
-2. **Customer identity:** Replace the demo OTP/sign-in with a real Supabase Auth flow and chosen email/phone verification provider. Remove the hard-coded preview OTP and demo identities.
-3. **Order backend:** Add order/order-item tables and server-side order creation. Re-read current prices and stock on the server, validate address and seller, reserve/decrement stock transactionally, and persist status history. Do not trust totals or stock values sent by the browser.
+1. **Customer identity:** Replace the demo OTP/sign-in with a real Supabase Auth flow and chosen email/phone verification provider. Remove the hard-coded preview OTP and demo identities.
+2. **Order backend:** Add trusted order creation. Re-read current prices and stock on the server, validate address and seller, reserve/decrement stock transactionally, and persist status history. Do not trust totals or stock values sent by the browser. The admin Orders screen only manages records already written to Supabase.
 4. **Payments:** Choose a Ghana-supported provider (for example Paystack or Hubtel). Create payments from a server-side Netlify Function or trusted backend. Keep private keys only in Netlify server-side environment variables. Verify signed webhooks server-side, make event handling idempotent, and update order state only after verified payment. Never treat a browser redirect as proof of payment.
 5. **Delivery and operations:** Implement vendor acceptance, rider assignment/status changes, delivery fees and live order tracking in the backend. Define who may read/change each order and apply database policies for each role.
 6. **Notifications:** Configure a transactional email/SMS provider and send from trusted server-side code after verified order events. Keep API secrets out of the frontend.

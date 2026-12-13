@@ -37,7 +37,7 @@ GitHub stores the source and runs checks; Netlify hosts the built website. Deplo
 
 ## Backend status
 
-When configured, Supabase provides the schema, Row Level Security policies, administrator authentication, store/product records and product-image storage. However, the current shopper sign-in, cart persistence, checkout, order tracking and vendor/rider workflows remain demo-only. The AdminConsole also needs a protected route added before administrators can reach it from the site. See the deployment guide before connecting production data.
+When configured, Supabase provides Row Level Security, administrator authentication, product/category/vendor/promotion management, order records, customer profiles and product-image storage. Open the unlinked `/admin` route and sign in with an account promoted to the `admin` profile role. Shopper sign-in and checkout remain demo-only, so the Orders and Customers screens do not populate from the storefront yet. See the deployment guide before connecting production data.
 
 Never put Supabase service-role keys, payment-provider secrets, SMS credentials or webhook secrets in `VITE_*` variables or frontend code. Those values must only exist in a trusted server-side function.
 
